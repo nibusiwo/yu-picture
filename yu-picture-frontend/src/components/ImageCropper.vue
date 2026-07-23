@@ -1,7 +1,7 @@
 <template>
   <a-modal
     class="image-cropper"
-    v-model:visible="visible"
+    v-model:open="visible"
     title="编辑图片"
     :footer="false"
     @cancel="closeModal"
@@ -9,7 +9,7 @@
     <!-- 图片裁切组件 -->
     <vue-cropper
       ref="cropperRef"
-      :img="imageUrl"
+      :img="innerImageUrl"
       output-type="png"
       :info="true"
       :can-move-box="true"
@@ -43,7 +43,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onUnmounted, ref, watchEffect } from 'vue'
+import { computed, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { uploadPictureUsingPost } from '@/api/pictureController.ts'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/useLoginUserStore.ts'
@@ -64,6 +64,20 @@ const props = defineProps<Props>()
 // 是否为团队空间
 const isTeamSpace = computed(() => {
   return props.space?.spaceType === SPACE_TYPE_ENUM.TEAM
+})
+
+// -------- 图片地址处理：通过后端代理，避免 COS 跨域问题 --------
+// 原始图片地址（来自父组件）
+const sourceImageUrl = computed(() => props.imageUrl || props.picture?.url || '')
+
+// 实际传给 vue-cropper 的图片地址（走后端代理）
+const innerImageUrl = computed(() => {
+  if (!sourceImageUrl.value) {
+    return ''
+  }
+  // 通过 /api/picture/proxy 转发，前端使用 vite 代理到后端
+  const encoded = encodeURIComponent(sourceImageUrl.value)
+  return `/api/picture/proxy?url=${encoded}`
 })
 
 // 获取图片裁切器的引用

@@ -1,5 +1,4 @@
 <template>
-  <!-- @author 程序员鱼皮 <a href="https://www.codefather.cn">编程导航原创项目</a> -->
   <div id="addPictureBatchPage">
     <h2 style="margin-bottom: 16px">批量创建</h2>
     <!-- 图片信息表单 -->
@@ -62,7 +61,7 @@ const handleSubmit = async (values: any) => {
   })
   // 操作成功
   if (res.data.code === 0 && res.data.data) {
-    message.success(`创建成功，共 ${res.data.data} 条`)
+    message.success(`已提交 ${res.data.data} 个图片上传任务，请稍后刷新查看结果`)
     // 跳转到主页
     router.push({
       path: `/`,

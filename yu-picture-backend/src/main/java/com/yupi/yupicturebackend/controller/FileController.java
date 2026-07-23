@@ -9,13 +9,13 @@ import com.yupi.yupicturebackend.common.ResultUtils;
 import com.yupi.yupicturebackend.constant.UserConstant;
 import com.yupi.yupicturebackend.exception.BusinessException;
 import com.yupi.yupicturebackend.exception.ErrorCode;
+import com.yupi.yupicturebackend.config.CosClientConfig;
 import com.yupi.yupicturebackend.manager.CosManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.IOException;
@@ -27,6 +27,9 @@ public class FileController {
 
     @Resource
     private CosManager cosManager;
+
+    @Resource
+    private CosClientConfig cosClientConfig;
 
     /**
      * 测试文件上传
@@ -92,6 +95,65 @@ public class FileController {
             }
         }
 
+    }
+
+    /**
+     * 用户上传头像
+     *
+     * @param multipartFile
+     * @return
+     */
+    @PostMapping("/upload/avatar")
+    public BaseResponse<String> uploadAvatar(@RequestPart("file") MultipartFile multipartFile) {
+        // 校验文件
+        if (multipartFile == null || multipartFile.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件不能为空");
+        }
+        // 校验文件类型
+        String originalFilename = multipartFile.getOriginalFilename();
+        if (originalFilename == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件名不能为空");
+        }
+        String suffix = originalFilename.substring(originalFilename.lastIndexOf("."));
+        if (!suffix.matches("(?i)\\.(jpg|jpeg|png|gif|webp)")) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "只支持图片格式：jpg、jpeg、png、gif、webp");
+        }
+        // 校验文件大小（5MB）
+        if (multipartFile.getSize() > 5 * 1024 * 1024) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件大小不能超过5MB");
+        }
+        // 文件目录
+        String filename = multipartFile.getOriginalFilename();
+        String fileBaseName = filename.substring(0, filename.lastIndexOf("."));
+        String filepath = String.format("/avatar/%s_%d%s", 
+            fileBaseName, 
+            System.currentTimeMillis(), 
+            suffix);
+        File file = null;
+        try {
+            // 创建临时文件（使用文件名而不是完整路径）
+            String tempFileName = String.format("%s_%d%s", 
+                fileBaseName, 
+                System.currentTimeMillis(), 
+                suffix);
+            file = File.createTempFile(tempFileName, null);
+            multipartFile.transferTo(file);
+            cosManager.putObject(filepath, file);
+            // 返回可访问的完整地址
+            String fullUrl = cosClientConfig.getHost() + "/" + filepath;
+            return ResultUtils.success(fullUrl);
+        } catch (Exception e) {
+            log.error("avatar upload error, filepath = " + filepath, e);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "上传失败");
+        } finally {
+            if (file != null) {
+                // 删除临时文件
+                boolean delete = file.delete();
+                if (!delete) {
+                    log.error("file delete error, filepath = {}", filepath);
+                }
+            }
+        }
     }
 }
 

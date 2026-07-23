@@ -2,6 +2,8 @@ package com.yupi.yupicturebackend.controller;
 
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.http.HttpRequest;
+import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -10,6 +12,7 @@ import com.yupi.yupicturebackend.annotation.AuthCheck;
 import com.yupi.yupicturebackend.api.aliyunai.AliYunAiApi;
 import com.yupi.yupicturebackend.api.aliyunai.model.CreateOutPaintingTaskResponse;
 import com.yupi.yupicturebackend.api.aliyunai.model.GetOutPaintingTaskResponse;
+import cn.hutool.core.collection.CollUtil;
 import com.yupi.yupicturebackend.api.imagesearch.ImageSearchApiFacade;
 import com.yupi.yupicturebackend.api.imagesearch.model.ImageSearchResult;
 import com.yupi.yupicturebackend.common.BaseResponse;
@@ -44,15 +47,13 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/**
- * @author 程序员鱼皮 <a href="https://www.codefather.cn">编程导航原创项目</a>
- */
 @Slf4j
 @RestController
 @RequestMapping("/picture")
@@ -356,6 +357,35 @@ public class PictureController {
     }
 
     /**
+     * 图片代理：解决前端裁剪图片时的跨域问题
+     */
+    @GetMapping("/proxy")
+    public void proxyImage(String url, HttpServletResponse response) {
+        if (StrUtil.isBlank(url)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "图片地址不能为空");
+        }
+        try {
+            HttpResponse httpResponse = HttpRequest.get(url)
+                    .timeout(5000)
+                    .execute();
+            if (!httpResponse.isOk()) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "获取图片失败");
+            }
+            // 透传内容类型
+            String contentType = httpResponse.header("Content-Type");
+            if (StrUtil.isNotBlank(contentType)) {
+                response.setContentType(contentType);
+            }
+            // 允许前端读取
+            response.setHeader("Access-Control-Allow-Origin", "*");
+            response.getOutputStream().write(httpResponse.bodyBytes());
+        } catch (Exception e) {
+            log.error("图片代理失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "获取图片失败");
+        }
+    }
+
+    /**
      * 以图搜图
      */
     @PostMapping("/search/picture")
@@ -418,5 +448,34 @@ public class PictureController {
         ThrowUtils.throwIf(StrUtil.isBlank(taskId), ErrorCode.PARAMS_ERROR);
         GetOutPaintingTaskResponse task = aliYunAiApi.getOutPaintingTask(taskId);
         return ResultUtils.success(task);
+    }
+
+    @Resource
+    private com.yupi.yupicturebackend.ai.PictureAiService pictureAiService;
+
+    /**
+     * 自然语言搜索图片
+     */
+    @PostMapping("/search/natural")
+    public BaseResponse<Page<PictureVO>> searchPictureByNaturalLanguage(@RequestBody PictureQueryRequest pictureQueryRequest,
+                                                                        HttpServletRequest request) {
+        ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
+        String searchText = pictureQueryRequest.getSearchText();
+        if (StrUtil.isBlank(searchText)) {
+            return listPictureVOByPage(pictureQueryRequest, request);
+        }
+        try {
+            java.util.List<String> keywords = pictureAiService.parseSearchQuery(searchText);
+            log.info("自然语言搜索转换结果: {}", keywords);
+            PictureQueryRequest newRequest = new PictureQueryRequest();
+            BeanUtils.copyProperties(pictureQueryRequest, newRequest);
+            if (CollUtil.isNotEmpty(keywords)) {
+                newRequest.setTags(keywords);
+            }
+            return listPictureVOByPage(newRequest, request);
+        } catch (Exception e) {
+            log.error("自然语言搜索失败，使用普通搜索", e);
+            return listPictureVOByPage(pictureQueryRequest, request);
+        }
     }
 }

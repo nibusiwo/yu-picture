@@ -11,6 +11,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yupi.yupicturebackend.api.aliyunai.AliYunAiApi;
 import com.yupi.yupicturebackend.api.aliyunai.model.CreateOutPaintingTaskRequest;
 import com.yupi.yupicturebackend.api.aliyunai.model.CreateOutPaintingTaskResponse;
+import com.yupi.yupicturebackend.ai.PictureAiService;
 import com.yupi.yupicturebackend.exception.BusinessException;
 import com.yupi.yupicturebackend.exception.ErrorCode;
 import com.yupi.yupicturebackend.exception.ThrowUtils;
@@ -86,6 +87,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
 
     @Resource
     private AliYunAiApi aliYunAiApi;
+
+    @Resource
+    private com.yupi.yupicturebackend.mq.producer.PictureMessageProducer pictureMessageProducer;
+
+    @Resource
+    private PictureAiService pictureAiService;
 
     @Override
     public void validPicture(Picture picture) {
@@ -190,6 +197,31 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         // 转换为标准颜色
         picture.setPicColor(ColorTransformUtils.getStandardColor(uploadPictureResult.getPicColor()));
         picture.setUserId(loginUser.getId());
+        // 使用 LangChain4j 生成智能标签和描述
+        try {
+            String pictureInfo = String.format("图片名称：%s，格式：%s，尺寸：%dx%d，主色调：%s",
+                    picName, uploadPictureResult.getPicFormat(),
+                    uploadPictureResult.getPicWidth(), uploadPictureResult.getPicHeight(),
+                    picture.getPicColor());
+            // 生成标签
+            if (StrUtil.isBlank(picture.getTags())) {
+                java.util.List<String> aiTags = pictureAiService.generateTags(pictureInfo);
+                if (CollUtil.isNotEmpty(aiTags)) {
+                    picture.setTags(JSONUtil.toJsonStr(aiTags));
+                    log.info("AI 生成标签成功: {}", aiTags);
+                }
+            }
+            // 生成描述
+            if (StrUtil.isBlank(picture.getIntroduction())) {
+                String aiDescription = pictureAiService.generateDescription(pictureInfo);
+                if (StrUtil.isNotBlank(aiDescription)) {
+                    picture.setIntroduction(aiDescription);
+                    log.info("AI 生成描述成功: {}", aiDescription);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("AI 生成标签/描述失败，使用默认值", e);
+        }
         // 补充审核参数
         this.fillReviewParams(picture, loginUser);
         // 操作数据库
@@ -424,18 +456,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
             if (questionMarkIndex > -1) {
                 fileUrl = fileUrl.substring(0, questionMarkIndex);
             }
-            // 上传图片
-            PictureUploadRequest pictureUploadRequest = new PictureUploadRequest();
-            pictureUploadRequest.setFileUrl(fileUrl);
-            pictureUploadRequest.setPicName(namePrefix + (uploadCount + 1));
-            try {
-                PictureVO pictureVO = this.uploadPicture(fileUrl, pictureUploadRequest, loginUser);
-                log.info("图片上传成功，id = {}", pictureVO.getId());
-                uploadCount++;
-            } catch (Exception e) {
-                log.error("图片上传失败", e);
-                continue;
-            }
+            // 发送消息到 RocketMQ 异步处理
+            com.yupi.yupicturebackend.mq.message.PictureUploadMessage message = new com.yupi.yupicturebackend.mq.message.PictureUploadMessage();
+            message.setUserId(loginUser.getId());
+            message.setFileUrl(fileUrl);
+            message.setPicName(namePrefix + (uploadCount + 1));
+            message.setSpaceId(null);
+            pictureMessageProducer.sendPictureUploadMessage(message);
+            uploadCount++;
+            log.info("图片上传消息已发送，fileUrl = {}", fileUrl);
             if (uploadCount >= count) {
                 break;
             }
@@ -478,13 +507,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
             // 操作数据库
             boolean result = this.removeById(pictureId);
             ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
-            // 更新空间的使用额度，释放额度
-            boolean update = spaceService.lambdaUpdate()
-                    .eq(Space::getId, oldPicture.getSpaceId())
-                    .setSql("totalSize = totalSize - " + oldPicture.getPicSize())
-                    .setSql("totalCount = totalCount - 1")
-                    .update();
-            ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "额度更新失败");
+            // 更新空间的使用额度，释放额度（只有当 spaceId 不为 null 时才更新）
+            if (oldPicture.getSpaceId() != null) {
+                boolean update = spaceService.lambdaUpdate()
+                        .eq(Space::getId, oldPicture.getSpaceId())
+                        .setSql("totalSize = totalSize - " + oldPicture.getPicSize())
+                        .setSql("totalCount = totalCount - 1")
+                        .update();
+                ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "额度更新失败");
+            }
             return true;
         });
         // 异步清理文件
@@ -623,8 +654,6 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         Long pictureId = createPictureOutPaintingTaskRequest.getPictureId();
         Picture picture = Optional.ofNullable(this.getById(pictureId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在"));
-        // 校验权限，已经改为使用注解鉴权
-//        checkPictureAuth(loginUser, picture);
         // 创建扩图任务
         CreateOutPaintingTaskRequest createOutPaintingTaskRequest = new CreateOutPaintingTaskRequest();
         CreateOutPaintingTaskRequest.Input input = new CreateOutPaintingTaskRequest.Input();
@@ -632,7 +661,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         createOutPaintingTaskRequest.setInput(input);
         createOutPaintingTaskRequest.setParameters(createPictureOutPaintingTaskRequest.getParameters());
         // 创建任务
-        return aliYunAiApi.createOutPaintingTask(createOutPaintingTaskRequest);
+        CreateOutPaintingTaskResponse response = aliYunAiApi.createOutPaintingTask(createOutPaintingTaskRequest);
+        // 发送消息到 RocketMQ 异步处理扩图结果
+        com.yupi.yupicturebackend.mq.message.AiOutPaintingMessage message = new com.yupi.yupicturebackend.mq.message.AiOutPaintingMessage();
+        message.setPictureId(pictureId);
+        message.setUserId(loginUser.getId());
+        message.setTaskId(response.getOutput().getTaskId());
+        pictureMessageProducer.sendAiOutPaintingMessage(message);
+        log.info("AI 扩图任务消息已发送，taskId = {}", response.getOutput().getTaskId());
+        return response;
     }
 
     /**

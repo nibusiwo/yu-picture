@@ -128,6 +128,30 @@ public class UserController {
     }
 
     /**
+     * 用户修改自己的信息
+     */
+    @PostMapping("/update/my")
+    public BaseResponse<Boolean> updateMyUser(@RequestBody UserUpdateRequest userUpdateRequest, HttpServletRequest request) {
+        if (userUpdateRequest == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR);
+        }
+        // 获取当前登录用户
+        User loginUser = userApplicationService.getLoginUser(request);
+        if (loginUser == null) {
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
+        }
+        // 只能修改自己的信息，不能修改id和角色
+        User userEntity = new User();
+        userEntity.setId(loginUser.getId());
+        userEntity.setUserName(userUpdateRequest.getUserName());
+        userEntity.setUserAvatar(userUpdateRequest.getUserAvatar());
+        userEntity.setUserProfile(userUpdateRequest.getUserProfile());
+        // 更新用户信息
+        userApplicationService.updateUser(userEntity);
+        return ResultUtils.success(true);
+    }
+
+    /**
      * 分页获取用户封装列表（仅管理员）
      *
      * @param userQueryRequest 查询请求参数

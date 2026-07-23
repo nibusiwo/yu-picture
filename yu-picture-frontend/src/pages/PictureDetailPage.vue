@@ -186,5 +186,106 @@ const doShare = () => {
 <style scoped>
 #pictureDetailPage {
   margin-bottom: 16px;
+  animation: fadeIn 0.6s ease-in;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#pictureDetailPage :deep(.ant-card) {
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  transition: all 0.3s ease;
+  overflow: hidden;
+}
+
+#pictureDetailPage :deep(.ant-card:hover) {
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  transform: translateY(-2px);
+}
+
+#pictureDetailPage :deep(.ant-card-head) {
+  background: linear-gradient(135deg, rgba(102, 126, 234, 0.05) 0%, rgba(118, 75, 162, 0.05) 100%);
+  border-bottom: 2px solid rgba(102, 126, 234, 0.1);
+  border-radius: 16px 16px 0 0;
+}
+
+#pictureDetailPage :deep(.ant-card-head-title) {
+  font-weight: 600;
+  font-size: 18px;
+  color: #333;
+}
+
+#pictureDetailPage :deep(.ant-image) {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+#pictureDetailPage :deep(.ant-descriptions-item-label) {
+  font-weight: 500;
+  color: #666;
+}
+
+#pictureDetailPage :deep(.ant-tag) {
+  border-radius: 12px;
+  padding: 4px 12px;
+  font-size: 13px;
+  border: none;
+  transition: all 0.3s ease;
+}
+
+#pictureDetailPage :deep(.ant-tag:hover) {
+  transform: scale(1.05);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+#pictureDetailPage :deep(.ant-btn) {
+  border-radius: 20px;
+  padding: 6px 20px;
+  height: auto;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+#pictureDetailPage :deep(.ant-btn-primary) {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border: none;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+}
+
+#pictureDetailPage :deep(.ant-btn-primary:hover) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+}
+
+#pictureDetailPage :deep(.ant-btn-default:hover) {
+  border-color: #667eea;
+  color: #667eea;
+  transform: translateY(-2px);
+}
+
+#pictureDetailPage :deep(.ant-btn-dangerous:hover) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(255, 77, 79, 0.3);
+}
+
+#pictureDetailPage :deep(.ant-avatar) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  transition: all 0.3s ease;
+}
+
+#pictureDetailPage :deep(.ant-avatar:hover) {
+  transform: scale(1.1);
 }
 </style>

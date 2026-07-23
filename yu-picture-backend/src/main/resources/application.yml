@@ -80,15 +80,30 @@ knife4j:
         api-rule: package
         api-rule-resources:
           - com.yupi.yupicturebackend.controller
-## 对象存储配置（需要从腾讯云获取）
-#cos:
-#  client:
-#    host: xxx
-#    secretId: xxx
-#    secretKey: xxx
-#    region: xxx
-#    bucket: xxx
+# 对象存储配置（需要从腾讯云获取）
+cos:
+  client:
+    host: https://xiaojia-picture-1355441266.cos.ap-guangzhou.myqcloud.com
+    secretId: your-secret-id
+    secretKey: your-secret-key
+    region: ap-guangzhou
+    bucket: xiaojia-picture-1355441266
 
-## 阿里云 AI 配置
-#aliYunAi:
-#  apiKey: xxx
+# 阿里云 AI 配置
+aliYunAi:
+  apiKey: your-aliyun-ai-api-key
+
+# RocketMQ 配置
+rocketmq:
+  name-server: 127.0.0.1:9876
+  producer:
+    group: yu-picture-producer-group
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 2
+
+# LangChain4j 配置
+langchain4j:
+  open-ai:
+    api-key: your-deepseek-api-key
+    base-url: https://api.deepseek.com/v1
+    model-name: deepseek-chat
